@@ -1,0 +1,1012 @@
+-- LocalScript inside StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local characterZones = workspace:WaitForChild("CharacterZones")
+
+-- === SETTINGS ===
+local settings = {
+	collectDuration = 3,
+	collectKeybind = Enum.KeyCode.F,
+	guiColor = Color3.fromRGB(8, 8, 8),
+	rainbowMode = false,
+}
+
+-- Zone names for notifier
+local zoneNames = {
+	[1] = "Rare", [2] = "Legendary", [3] = "Mythic",
+	[4] = "Exotic", [5] = "Secret", [6] = "Rare Secret", [7] = "Divine"
+}
+
+-- Rarity colors
+local rarityColors = {
+	Divine = Color3.fromRGB(255, 210, 0),
+	Classified = Color3.fromRGB(255, 50, 50),
+}
+
+-- === TELEPORT FUNCTIONS ===
+local function teleportToZone(zoneNumber)
+	local character = player.Character or player.CharacterAdded:Wait()
+	local hrp = character:WaitForChild("HumanoidRootPart")
+	local zone = characterZones:FindFirstChild(tostring(zoneNumber))
+	if zone then
+		local targetPart
+		if zone:IsA("BasePart") then
+			targetPart = zone
+		elseif zone:IsA("Model") then
+			targetPart = zone.PrimaryPart or zone:FindFirstChildWhichIsA("BasePart")
+		end
+		if targetPart then
+			hrp.CFrame = targetPart.CFrame + Vector3.new(0, 5, 0)
+		end
+	end
+end
+
+local collectBusy = false
+local function teleportToPlot(onCountdownTick, onDone)
+	if collectBusy then return end
+	collectBusy = true
+	local character = player.Character or player.CharacterAdded:Wait()
+	local hrp = character:WaitForChild("HumanoidRootPart")
+	local ok, plotPart = pcall(function()
+		return workspace:WaitForChild("Plots", 5)
+			:WaitForChild("1", 5)
+			:WaitForChild("Positions", 5)
+			:WaitForChild("Plot", 5)
+	end)
+	if ok and plotPart and plotPart:IsA("BasePart") then
+		local returnCFrame = hrp.CFrame
+		hrp.CFrame = plotPart.CFrame + Vector3.new(0, 5, 0)
+		for i = settings.collectDuration, 1, -1 do
+			if onCountdownTick then onCountdownTick(i) end
+			task.wait(1)
+		end
+		local char = player.Character
+		if char then
+			local h = char:FindFirstChild("HumanoidRootPart")
+			if h then h.CFrame = returnCFrame end
+		end
+		if onDone then onDone() end
+	else
+		warn("Plot part not found!")
+	end
+	collectBusy = false
+end
+
+-- === NOTIFICATION SYSTEM ===
+local notifyGui = Instance.new("ScreenGui")
+notifyGui.Name = "NotifyGui"
+notifyGui.ResetOnSpawn = false
+notifyGui.Parent = playerGui
+
+local notifyHolder = Instance.new("Frame")
+notifyHolder.Size = UDim2.new(0, 320, 1, 0)
+notifyHolder.Position = UDim2.new(1, -340, 0, 0)
+notifyHolder.BackgroundTransparency = 1
+notifyHolder.Parent = notifyGui
+
+local notifyLayout = Instance.new("UIListLayout")
+notifyLayout.SortOrder = Enum.SortOrder.LayoutOrder
+notifyLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+notifyLayout.Padding = UDim.new(0, 6)
+notifyLayout.Parent = notifyHolder
+
+local notifyCount = 0
+local function showNotification(title, message, color)
+	notifyCount += 1
+	local banner = Instance.new("Frame")
+	banner.Size = UDim2.new(1, 0, 0, 64)
+	banner.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
+	banner.BorderSizePixel = 0
+	banner.LayoutOrder = -notifyCount
+	banner.BackgroundTransparency = 1
+	banner.Parent = notifyHolder
+	Instance.new("UICorner", banner).CornerRadius = UDim.new(0, 12)
+
+	local bannerStroke = Instance.new("UIStroke")
+	bannerStroke.Color = color
+	bannerStroke.Thickness = 2
+	bannerStroke.Transparency = 0.3
+	bannerStroke.Parent = banner
+
+	local accent = Instance.new("Frame")
+	accent.Size = UDim2.new(0, 4, 1, -12)
+	accent.Position = UDim2.new(0, 6, 0, 6)
+	accent.BackgroundColor3 = color
+	accent.BorderSizePixel = 0
+	accent.Parent = banner
+	Instance.new("UICorner", accent).CornerRadius = UDim.new(0, 4)
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, -20, 0, 28)
+	titleLbl.Position = UDim2.new(0, 18, 0, 6)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Text = title
+	titleLbl.TextColor3 = color
+	titleLbl.TextSize = 15
+	titleLbl.Font = Enum.Font.GothamBold
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.Parent = banner
+
+	local msgLbl = Instance.new("TextLabel")
+	msgLbl.Size = UDim2.new(1, -20, 0, 22)
+	msgLbl.Position = UDim2.new(0, 18, 0, 32)
+	msgLbl.BackgroundTransparency = 1
+	msgLbl.Text = message
+	msgLbl.TextColor3 = Color3.fromRGB(200, 200, 200)
+	msgLbl.TextSize = 12
+	msgLbl.Font = Enum.Font.GothamSemibold
+	msgLbl.TextXAlignment = Enum.TextXAlignment.Left
+	msgLbl.Parent = banner
+
+	-- Slide in
+	banner.Position = UDim2.new(1, 10, banner.Position.Y.Scale, banner.Position.Y.Offset)
+	banner.BackgroundTransparency = 0
+
+	local goal1 = {Position = UDim2.new(0, 0, banner.Position.Y.Scale, banner.Position.Y.Offset)}
+	local tween1 = game:GetService("TweenService"):Create(banner, TweenInfo.new(0.35, Enum.EasingStyle.Quint), goal1)
+	tween1:Play()
+
+	-- Auto dismiss after 5s
+	task.delay(5, function()
+		local goal2 = {BackgroundTransparency = 1}
+		local tween2 = game:GetService("TweenService"):Create(banner, TweenInfo.new(0.4), goal2)
+		tween2:Play()
+		titleLbl.TextTransparency = 1
+		msgLbl.TextTransparency = 1
+		accent.BackgroundTransparency = 1
+		bannerStroke.Transparency = 1
+		task.delay(0.5, function()
+			banner:Destroy()
+		end)
+	end)
+end
+
+-- Get zone name from world position
+local function getZoneFromPosition(position)
+	local closest = nil
+	local closestDist = math.huge
+	for i = 1, 7 do
+		local zone = characterZones:FindFirstChild(tostring(i))
+		if zone then
+			local part = zone:IsA("BasePart") and zone or (zone:IsA("Model") and (zone.PrimaryPart or zone:FindFirstChildWhichIsA("BasePart")))
+			if part then
+				local dist = (part.Position - position).Magnitude
+				if dist < closestDist then
+					closestDist = dist
+					closest = i
+				end
+			end
+		end
+	end
+	return closest and zoneNames[closest] or "Unknown Zone"
+end
+
+-- Scan for Divine/Classified brainrots
+local notifiedModels = {}
+local function scanForRareBrainrots()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("StringValue") and (obj.Name == "Rarity" or obj.Name == "Rar") then
+			local rarity = obj.Value
+			if (rarity == "Divine" or rarity == "Classified") and not notifiedModels[obj] then
+				notifiedModels[obj] = true
+				local model = obj:FindFirstAncestorWhichIsA("Model")
+				if model then
+					local hrp = model:FindFirstChild("HumanoidRootPart")
+					local pos = hrp and hrp.Position or model:GetPivot().Position
+					local zoneName = getZoneFromPosition(pos)
+					local color = rarityColors[rarity] or Color3.fromRGB(255, 255, 255)
+					local modelName = model.Name ~= "" and model.Name or "Unknown"
+					showNotification(
+						rarity .. " Spotted!",
+						modelName .. " — " .. zoneName,
+						color
+					)
+				end
+				-- Clean up reference when it disappears
+				obj.AncestryChanged:Connect(function()
+					if not obj.Parent then
+						notifiedModels[obj] = nil
+					end
+				end)
+			end
+		end
+	end
+end
+
+-- === PLAYER HIGHLIGHTS ===
+local function addHighlight(character)
+	if not character:FindFirstChild("ZoneHighlight") then
+		local highlight = Instance.new("SelectionBox")
+		highlight.Name = "ZoneHighlight"
+		highlight.Adornee = character
+		highlight.Color3 = Color3.fromRGB(255, 255, 255)
+		highlight.LineThickness = 0.05
+		highlight.SurfaceTransparency = 0.95
+		highlight.SurfaceColor3 = Color3.fromRGB(255, 255, 255)
+		highlight.Parent = character
+	end
+end
+
+local function setupHighlights()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player then
+			if p.Character then addHighlight(p.Character) end
+			p.CharacterAdded:Connect(function(char)
+				task.wait(1)
+				addHighlight(char)
+			end)
+		end
+	end
+end
+
+Players.PlayerAdded:Connect(function(p)
+	if p ~= player then
+		if p.Character then addHighlight(p.Character) end
+		p.CharacterAdded:Connect(function(char)
+			task.wait(1)
+			addHighlight(char)
+		end)
+	end
+end)
+
+setupHighlights()
+
+-- === GUI SETUP ===
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ZoneTeleportGUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 260, 0, 500)
+frame.Position = UDim2.new(0, 20, 0.5, -250)
+frame.BackgroundColor3 = settings.guiColor
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.ClipsDescendants = true
+frame.Parent = screenGui
+
+local frameCorner = Instance.new("UICorner")
+frameCorner.CornerRadius = UDim.new(0, 16)
+frameCorner.Parent = frame
+
+local frameStroke = Instance.new("UIStroke")
+frameStroke.Color = Color3.fromRGB(255, 255, 255)
+frameStroke.Thickness = 1.5
+frameStroke.Transparency = 0.3
+frameStroke.Parent = frame
+
+local rainbowOverlay = Instance.new("Frame")
+rainbowOverlay.Size = UDim2.new(1, 0, 1, 0)
+rainbowOverlay.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+rainbowOverlay.BackgroundTransparency = 1
+rainbowOverlay.BorderSizePixel = 0
+rainbowOverlay.ZIndex = 0
+rainbowOverlay.Parent = frame
+
+-- Title bar
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 48)
+titleBar.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+titleBar.BorderSizePixel = 0
+titleBar.ZIndex = 2
+titleBar.Parent = frame
+Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 16)
+
+local titleFix = Instance.new("Frame")
+titleFix.Size = UDim2.new(1, 0, 0.5, 0)
+titleFix.Position = UDim2.new(0, 0, 0.5, 0)
+titleFix.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+titleFix.BorderSizePixel = 0
+titleFix.ZIndex = 2
+titleFix.Parent = titleBar
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -10, 1, 0)
+titleLabel.Position = UDim2.new(0, 14, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Zone Tp"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextSize = 17
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.ZIndex = 3
+titleLabel.Parent = titleBar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 28, 0, 28)
+closeBtn.Position = UDim2.new(1, -38, 0.5, -14)
+closeBtn.BackgroundColor3 = Color3.fromRGB(180, 30, 30)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.TextSize = 13
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.BorderSizePixel = 0
+closeBtn.ZIndex = 3
+closeBtn.Parent = titleBar
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(1, 0)
+
+-- Tab bar (3 tabs)
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -20, 0, 36)
+tabBar.Position = UDim2.new(0, 10, 0, 54)
+tabBar.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+tabBar.BorderSizePixel = 0
+tabBar.ZIndex = 2
+tabBar.Parent = frame
+Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 10)
+
+local function makeTabBtn(text, xPos, width)
+	local t = Instance.new("TextButton")
+	t.Size = UDim2.new(width, -4, 1, -6)
+	t.Position = UDim2.new(xPos, 3, 0, 3)
+	t.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+	t.Text = text
+	t.TextColor3 = Color3.fromRGB(200, 200, 200)
+	t.TextSize = 12
+	t.Font = Enum.Font.GothamSemibold
+	t.BorderSizePixel = 0
+	t.ZIndex = 3
+	t.Parent = tabBar
+	Instance.new("UICorner", t).CornerRadius = UDim.new(0, 8)
+	return t
+end
+
+local tabZones    = makeTabBtn("Zones",    0,     0.333)
+local tabAuto     = makeTabBtn("Auto",     0.333, 0.333)
+local tabSettings = makeTabBtn("Settings", 0.666, 0.333)
+
+-- Content area
+local contentArea = Instance.new("Frame")
+contentArea.Size = UDim2.new(1, -20, 1, -102)
+contentArea.Position = UDim2.new(0, 10, 0, 98)
+contentArea.BackgroundTransparency = 1
+contentArea.ZIndex = 2
+contentArea.Parent = frame
+
+-- === ZONES PAGE ===
+local zonesPage = Instance.new("ScrollingFrame")
+zonesPage.Size = UDim2.new(1, 0, 1, 0)
+zonesPage.BackgroundTransparency = 1
+zonesPage.BorderSizePixel = 0
+zonesPage.ScrollBarThickness = 3
+zonesPage.ScrollBarImageColor3 = Color3.fromRGB(255, 255, 255)
+zonesPage.CanvasSize = UDim2.new(0, 0, 0, 0)
+zonesPage.AutomaticCanvasSize = Enum.AutomaticSize.Y
+zonesPage.ZIndex = 2
+zonesPage.Parent = contentArea
+
+Instance.new("UIListLayout", zonesPage).Padding = UDim.new(0, 10)
+
+-- === AUTO PAGE ===
+local autoPage = Instance.new("ScrollingFrame")
+autoPage.Size = UDim2.new(1, 0, 1, 0)
+autoPage.BackgroundTransparency = 1
+autoPage.BorderSizePixel = 0
+autoPage.ScrollBarThickness = 3
+autoPage.ScrollBarImageColor3 = Color3.fromRGB(255, 255, 255)
+autoPage.CanvasSize = UDim2.new(0, 0, 0, 0)
+autoPage.AutomaticCanvasSize = Enum.AutomaticSize.Y
+autoPage.Visible = false
+autoPage.ZIndex = 2
+autoPage.Parent = contentArea
+
+local autoLayout = Instance.new("UIListLayout")
+autoLayout.SortOrder = Enum.SortOrder.LayoutOrder
+autoLayout.Padding = UDim.new(0, 10)
+autoLayout.Parent = autoPage
+
+-- === SETTINGS PAGE ===
+local settingsPage = Instance.new("ScrollingFrame")
+settingsPage.Size = UDim2.new(1, 0, 1, 0)
+settingsPage.BackgroundTransparency = 1
+settingsPage.BorderSizePixel = 0
+settingsPage.ScrollBarThickness = 3
+settingsPage.ScrollBarImageColor3 = Color3.fromRGB(255, 255, 255)
+settingsPage.CanvasSize = UDim2.new(0, 0, 0, 0)
+settingsPage.AutomaticCanvasSize = Enum.AutomaticSize.Y
+settingsPage.Visible = false
+settingsPage.ZIndex = 2
+settingsPage.Parent = contentArea
+
+local settingsLayout = Instance.new("UIListLayout")
+settingsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+settingsLayout.Padding = UDim.new(0, 10)
+settingsLayout.Parent = settingsPage
+
+local function setTab(tab)
+	zonesPage.Visible    = (tab == "zones")
+	autoPage.Visible     = (tab == "auto")
+	settingsPage.Visible = (tab == "settings")
+	tabZones.BackgroundColor3    = tab=="zones"    and Color3.fromRGB(60,60,60) or Color3.fromRGB(35,35,35)
+	tabAuto.BackgroundColor3     = tab=="auto"     and Color3.fromRGB(60,60,60) or Color3.fromRGB(35,35,35)
+	tabSettings.BackgroundColor3 = tab=="settings" and Color3.fromRGB(60,60,60) or Color3.fromRGB(35,35,35)
+end
+setTab("zones")
+tabZones.MouseButton1Click:Connect(function() setTab("zones") end)
+tabAuto.MouseButton1Click:Connect(function() setTab("auto") end)
+tabSettings.MouseButton1Click:Connect(function() setTab("settings") end)
+
+-- === HELPERS ===
+local function makeDot(parent, colorLeft, colorRight)
+	local dc = Instance.new("Frame")
+	dc.Size = UDim2.new(0, 14, 0, 14)
+	dc.Position = UDim2.new(0, 12, 0.5, -7)
+	dc.BackgroundTransparency = 1
+	dc.ClipsDescendants = true
+	dc.ZIndex = parent.ZIndex + 1
+	dc.Parent = parent
+	Instance.new("UICorner", dc).CornerRadius = UDim.new(1, 0)
+	if colorRight then
+		local l = Instance.new("Frame")
+		l.Size = UDim2.new(0.5, 0, 1, 0)
+		l.BackgroundColor3 = colorLeft
+		l.BorderSizePixel = 0
+		l.ZIndex = dc.ZIndex+1
+		l.Parent = dc
+		local r = Instance.new("Frame")
+		r.Size = UDim2.new(0.5, 0, 1, 0)
+		r.Position = UDim2.new(0.5,0,0,0)
+		r.BackgroundColor3 = colorRight
+		r.BorderSizePixel = 0
+		r.ZIndex = dc.ZIndex+1
+		r.Parent = dc
+	else
+		local s = Instance.new("Frame")
+		s.Size = UDim2.new(1,0,1,0)
+		s.BackgroundColor3 = colorLeft
+		s.BorderSizePixel = 0
+		s.ZIndex = dc.ZIndex+1
+		s.Parent = dc
+	end
+end
+
+local function makeRowBtn(parent, order, labelText, colorLeft, colorRight)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 46)
+	btn.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+	btn.BorderSizePixel = 0
+	btn.Text = ""
+	btn.LayoutOrder = order
+	btn.ZIndex = 3
+	btn.Parent = parent
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+
+	local bs = Instance.new("UIStroke")
+	bs.Color = Color3.fromRGB(255, 255, 255)
+	bs.Thickness = 1
+	bs.Transparency = 0.75
+	bs.Parent = btn
+
+	makeDot(btn, colorLeft, colorRight)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -40, 1, 0)
+	lbl.Position = UDim2.new(0, 34, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextColor3 = Color3.fromRGB(240, 240, 240)
+	lbl.TextSize = 15
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.ZIndex = 4
+	lbl.Parent = btn
+
+	local arr = Instance.new("TextLabel")
+	arr.Size = UDim2.new(0, 24, 1, 0)
+	arr.Position = UDim2.new(1, -28, 0, 0)
+	arr.BackgroundTransparency = 1
+	arr.Text = ">"
+	arr.TextColor3 = Color3.fromRGB(180,180,180)
+	arr.TextSize = 18
+	arr.Font = Enum.Font.GothamBold
+	arr.ZIndex = 4
+	arr.Parent = btn
+
+	btn.MouseEnter:Connect(function()
+		btn.BackgroundColor3 = Color3.fromRGB(32,32,32)
+		bs.Transparency = 0.3
+	end)
+	btn.MouseLeave:Connect(function()
+		btn.BackgroundColor3 = Color3.fromRGB(18,18,18)
+		bs.Transparency = 0.75
+	end)
+	return btn, lbl, bs
+end
+
+-- === ZONES BUTTONS ===
+local zonesListLayout = zonesPage:FindFirstChildWhichIsA("UIListLayout")
+if zonesListLayout then zonesListLayout:Destroy() end
+local zl = Instance.new("UIListLayout")
+zl.SortOrder = Enum.SortOrder.LayoutOrder
+zl.Padding = UDim.new(0, 10)
+zl.Parent = zonesPage
+
+local zones = {
+	{1, "Rare",        Color3.fromRGB(80, 160, 255), nil},
+	{2, "Legendary",   Color3.fromRGB(255, 160, 30),  nil},
+	{3, "Mythic",      Color3.fromRGB(200, 60, 255),  nil},
+	{4, "Exotic",      Color3.fromRGB(60, 80, 255),   Color3.fromRGB(180, 0, 255)},
+	{5, "Secret",      Color3.fromRGB(15, 15, 15),    Color3.fromRGB(230, 230, 230)},
+	{6, "Rare Secret", Color3.fromRGB(15, 15, 15),    Color3.fromRGB(230, 230, 230)},
+	{7, "Divine",      Color3.fromRGB(255, 210, 0),   Color3.fromRGB(220, 40, 40)},
+}
+
+for _, data in ipairs(zones) do
+	local btn, lbl = makeRowBtn(zonesPage, data[1], data[2], data[3], data[4])
+	btn.MouseButton1Click:Connect(function()
+		teleportToZone(data[1])
+		local orig = lbl.Text
+		lbl.Text = "Teleported!"
+		task.delay(1.2, function() lbl.Text = orig end)
+	end)
+end
+
+local collectBtn, collectLbl = makeRowBtn(zonesPage, 8, "Collect", Color3.fromRGB(255,255,255), nil)
+collectBtn.MouseButton1Click:Connect(function()
+	teleportToPlot(
+		function(i) collectLbl.Text = "Back in "..i.."s" end,
+		function()
+			collectLbl.Text = "Returned!"
+			task.delay(1, function() collectLbl.Text = "Collect" end)
+		end
+	)
+end)
+
+-- === AUTO PAGE ===
+
+-- Auto TP Nearest
+local autoNearestActive = false
+local autoNearestThread = nil
+local nearestBtn, nearestLbl = makeRowBtn(autoPage, 1, "Auto TP Nearest: OFF", Color3.fromRGB(80, 200, 120), nil)
+
+local function getNearestPlayer()
+	local char = player.Character
+	if not char then return nil end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return nil end
+	local nearest, nearestDist = nil, math.huge
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player then
+			local c = p.Character
+			if c then
+				local h = c:FindFirstChild("HumanoidRootPart")
+				if h then
+					local dist = (h.Position - hrp.Position).Magnitude
+					if dist < nearestDist then
+						nearestDist = dist
+						nearest = h
+					end
+				end
+			end
+		end
+	end
+	return nearest
+end
+
+nearestBtn.MouseButton1Click:Connect(function()
+	autoNearestActive = not autoNearestActive
+	nearestLbl.Text = autoNearestActive and "Auto TP Nearest: ON" or "Auto TP Nearest: OFF"
+	nearestLbl.TextColor3 = autoNearestActive and Color3.fromRGB(100,255,150) or Color3.fromRGB(240,240,240)
+
+	if autoNearestActive then
+		autoNearestThread = task.spawn(function()
+			while autoNearestActive do
+				local targetHRP = getNearestPlayer()
+				local char = player.Character
+				if targetHRP and char then
+					local hrp = char:FindFirstChild("HumanoidRootPart")
+					if hrp then
+						-- Teleport behind the target instead of on top
+						local targetCFrame = targetHRP.CFrame
+						local behindOffset = targetCFrame.LookVector * -3 + Vector3.new(0, 2, 0)
+						hrp.CFrame = CFrame.new(targetHRP.Position + behindOffset)
+					end
+				end
+				task.wait(0.1)
+			end
+		end)
+	else
+		if autoNearestThread then
+			task.cancel(autoNearestThread)
+			autoNearestThread = nil
+		end
+	end
+end)
+
+-- Collect Money - loops through Claim parts on Visuals (correct path from screenshot)
+local collectMoneyActive = false
+local collectMoneyThread = nil
+local collectMoneyBtn, collectMoneyLbl = makeRowBtn(autoPage, 2, "Collect Money: OFF", Color3.fromRGB(255, 210, 0), nil)
+
+local function getClaimParts()
+	local claims = {}
+	local ok, visuals = pcall(function()
+		return workspace:WaitForChild("Plots", 5)
+			:WaitForChild("1", 5)
+			:WaitForChild("Visuals", 5)
+	end)
+	if ok and visuals then
+		for _, part in ipairs(visuals:GetChildren()) do
+			if part.Name:match("^Claim%d") and part:IsA("BasePart") then
+				table.insert(claims, part)
+			end
+		end
+	else
+		warn("Could not find Visuals folder")
+	end
+	return claims
+end
+
+collectMoneyBtn.MouseButton1Click:Connect(function()
+	collectMoneyActive = not collectMoneyActive
+	collectMoneyLbl.Text = collectMoneyActive and "Collect Money: ON" or "Collect Money: OFF"
+	collectMoneyLbl.TextColor3 = collectMoneyActive and Color3.fromRGB(255,230,80) or Color3.fromRGB(240,240,240)
+
+	if collectMoneyActive then
+		collectMoneyThread = task.spawn(function()
+			while collectMoneyActive do
+				local claims = getClaimParts()
+				local char = player.Character
+				if char and #claims > 0 then
+					local hrp = char:FindFirstChild("HumanoidRootPart")
+					if hrp then
+						for _, claimPart in ipairs(claims) do
+							if not collectMoneyActive then break end
+							if claimPart and claimPart.Parent then
+								hrp.CFrame = CFrame.new(claimPart.Position + Vector3.new(0, 4, 0))
+								task.wait(0.07)
+							end
+						end
+					end
+				elseif #claims == 0 then
+					warn("No claim parts found")
+					task.wait(2)
+				end
+				task.wait(0.3)
+			end
+		end)
+	else
+		if collectMoneyThread then
+			task.cancel(collectMoneyThread)
+			collectMoneyThread = nil
+		end
+	end
+end)
+
+-- Nearest status display
+local statusBox = Instance.new("Frame")
+statusBox.Size = UDim2.new(1, 0, 0, 46)
+statusBox.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+statusBox.BorderSizePixel = 0
+statusBox.LayoutOrder = 3
+statusBox.ZIndex = 3
+statusBox.Parent = autoPage
+Instance.new("UICorner", statusBox).CornerRadius = UDim.new(0, 10)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -10, 1, 0)
+statusLbl.Position = UDim2.new(0, 10, 0, 0)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "Nearest: --"
+statusLbl.TextColor3 = Color3.fromRGB(160, 160, 160)
+statusLbl.TextSize = 13
+statusLbl.Font = Enum.Font.GothamSemibold
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.ZIndex = 4
+statusLbl.Parent = statusBox
+
+-- === SETTINGS PAGE ===
+local function makeSettingLabel(text, order)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 0, 20)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = text
+	lbl.TextColor3 = Color3.fromRGB(160, 160, 160)
+	lbl.TextSize = 12
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.LayoutOrder = order
+	lbl.ZIndex = 3
+	lbl.Parent = settingsPage
+	return lbl
+end
+
+local function makeSettingBox(order, height)
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(1, 0, 0, height or 46)
+	box.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+	box.BorderSizePixel = 0
+	box.LayoutOrder = order
+	box.ZIndex = 3
+	box.Parent = settingsPage
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 10)
+	local bs = Instance.new("UIStroke")
+	bs.Color = Color3.fromRGB(255,255,255)
+	bs.Thickness = 1
+	bs.Transparency = 0.75
+	bs.Parent = box
+	return box
+end
+
+-- Duration
+makeSettingLabel("Collect Duration (1-15 seconds)", 1)
+local durBox = makeSettingBox(2)
+
+local durDisplay = Instance.new("TextLabel")
+durDisplay.Size = UDim2.new(1, -90, 1, 0)
+durDisplay.Position = UDim2.new(0, 14, 0, 0)
+durDisplay.BackgroundTransparency = 1
+durDisplay.Text = "Duration: "..settings.collectDuration.."s"
+durDisplay.TextColor3 = Color3.fromRGB(240,240,240)
+durDisplay.TextSize = 14
+durDisplay.Font = Enum.Font.GothamSemibold
+durDisplay.TextXAlignment = Enum.TextXAlignment.Left
+durDisplay.ZIndex = 4
+durDisplay.Parent = durBox
+
+local minusBtn = Instance.new("TextButton")
+minusBtn.Size = UDim2.new(0, 30, 0, 30)
+minusBtn.Position = UDim2.new(1, -68, 0.5, -15)
+minusBtn.BackgroundColor3 = Color3.fromRGB(35,35,35)
+minusBtn.Text = "-"
+minusBtn.TextColor3 = Color3.fromRGB(255,255,255)
+minusBtn.TextSize = 18
+minusBtn.Font = Enum.Font.GothamBold
+minusBtn.BorderSizePixel = 0
+minusBtn.ZIndex = 4
+minusBtn.Parent = durBox
+Instance.new("UICorner", minusBtn).CornerRadius = UDim.new(0,8)
+
+local plusBtn = Instance.new("TextButton")
+plusBtn.Size = UDim2.new(0, 30, 0, 30)
+plusBtn.Position = UDim2.new(1, -34, 0.5, -15)
+plusBtn.BackgroundColor3 = Color3.fromRGB(35,35,35)
+plusBtn.Text = "+"
+plusBtn.TextColor3 = Color3.fromRGB(255,255,255)
+plusBtn.TextSize = 18
+plusBtn.Font = Enum.Font.GothamBold
+plusBtn.BorderSizePixel = 0
+plusBtn.ZIndex = 4
+plusBtn.Parent = durBox
+Instance.new("UICorner", plusBtn).CornerRadius = UDim.new(0,8)
+
+minusBtn.MouseButton1Click:Connect(function()
+	settings.collectDuration = math.max(1, settings.collectDuration - 1)
+	durDisplay.Text = "Duration: "..settings.collectDuration.."s"
+end)
+plusBtn.MouseButton1Click:Connect(function()
+	settings.collectDuration = math.min(15, settings.collectDuration + 1)
+	durDisplay.Text = "Duration: "..settings.collectDuration.."s"
+end)
+
+-- Keybind
+makeSettingLabel("Collect Keybind", 3)
+local keybindBox = makeSettingBox(4)
+
+local keybindLabel = Instance.new("TextLabel")
+keybindLabel.Size = UDim2.new(0.6, 0, 1, 0)
+keybindLabel.Position = UDim2.new(0, 14, 0, 0)
+keybindLabel.BackgroundTransparency = 1
+keybindLabel.Text = "Keybind: "..settings.collectKeybind.Name
+keybindLabel.TextColor3 = Color3.fromRGB(240,240,240)
+keybindLabel.TextSize = 14
+keybindLabel.Font = Enum.Font.GothamSemibold
+keybindLabel.TextXAlignment = Enum.TextXAlignment.Left
+keybindLabel.ZIndex = 4
+keybindLabel.Parent = keybindBox
+
+local keybindBtn = Instance.new("TextButton")
+keybindBtn.Size = UDim2.new(0, 70, 0, 30)
+keybindBtn.Position = UDim2.new(1, -78, 0.5, -15)
+keybindBtn.BackgroundColor3 = Color3.fromRGB(35,35,35)
+keybindBtn.Text = "Change"
+keybindBtn.TextColor3 = Color3.fromRGB(255,255,255)
+keybindBtn.TextSize = 12
+keybindBtn.Font = Enum.Font.GothamSemibold
+keybindBtn.BorderSizePixel = 0
+keybindBtn.ZIndex = 4
+keybindBtn.Parent = keybindBox
+Instance.new("UICorner", keybindBtn).CornerRadius = UDim.new(0,8)
+
+local listeningForKey = false
+keybindBtn.MouseButton1Click:Connect(function()
+	if listeningForKey then return end
+	listeningForKey = true
+	keybindBtn.Text = "Press..."
+	keybindBtn.TextColor3 = Color3.fromRGB(255,220,50)
+end)
+
+UIS.InputBegan:Connect(function(input, gpe)
+	if listeningForKey and not gpe then
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			settings.collectKeybind = input.KeyCode
+			keybindLabel.Text = "Keybind: "..input.KeyCode.Name
+			keybindBtn.Text = "Change"
+			keybindBtn.TextColor3 = Color3.fromRGB(255,255,255)
+			listeningForKey = false
+		end
+	elseif not gpe and input.UserInputType == Enum.UserInputType.Keyboard then
+		if input.KeyCode == settings.collectKeybind then
+			teleportToPlot(
+				function(i) collectLbl.Text = "Back in "..i.."s" end,
+				function()
+					collectLbl.Text = "Returned!"
+					task.delay(1, function() collectLbl.Text = "Collect" end)
+				end
+			)
+		end
+	end
+end)
+
+-- GUI Color
+makeSettingLabel("GUI Color", 5)
+local colorBox = makeSettingBox(6, 50)
+
+local colorLayout = Instance.new("UIListLayout")
+colorLayout.FillDirection = Enum.FillDirection.Horizontal
+colorLayout.Padding = UDim.new(0, 8)
+colorLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+colorLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+colorLayout.Parent = colorBox
+
+local colorOptions = {
+	{name = "Black",   color = Color3.fromRGB(8, 8, 8)},
+	{name = "Navy",    color = Color3.fromRGB(10, 15, 40)},
+	{name = "Green",   color = Color3.fromRGB(8, 30, 15)},
+	{name = "Red",     color = Color3.fromRGB(30, 8, 8)},
+}
+
+for _, opt in ipairs(colorOptions) do
+	local cb = Instance.new("TextButton")
+	cb.Size = UDim2.new(0, 52, 0, 34)
+	cb.BackgroundColor3 = opt.color
+	cb.Text = opt.name
+	cb.TextColor3 = Color3.fromRGB(255,255,255)
+	cb.TextSize = 11
+	cb.Font = Enum.Font.GothamSemibold
+	cb.BorderSizePixel = 0
+	cb.ZIndex = 4
+	cb.Parent = colorBox
+	Instance.new("UICorner", cb).CornerRadius = UDim.new(0,8)
+	local cs = Instance.new("UIStroke")
+	cs.Color = Color3.fromRGB(255,255,255)
+	cs.Thickness = 1.5
+	cs.Transparency = 0.4
+	cs.Parent = cb
+
+	cb.MouseButton1Click:Connect(function()
+		settings.guiColor = opt.color
+		settings.rainbowMode = false
+		rainbowOverlay.BackgroundTransparency = 1
+		frame.BackgroundColor3 = opt.color
+	end)
+end
+
+-- Rainbow
+makeSettingLabel("Rainbow Mode", 7)
+local rainbowBox = makeSettingBox(8)
+
+local rainbowStatusLabel = Instance.new("TextLabel")
+rainbowStatusLabel.Size = UDim2.new(0.6, 0, 1, 0)
+rainbowStatusLabel.Position = UDim2.new(0, 14, 0, 0)
+rainbowStatusLabel.BackgroundTransparency = 1
+rainbowStatusLabel.Text = "Rainbow: OFF"
+rainbowStatusLabel.TextColor3 = Color3.fromRGB(240,240,240)
+rainbowStatusLabel.TextSize = 14
+rainbowStatusLabel.Font = Enum.Font.GothamSemibold
+rainbowStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+rainbowStatusLabel.ZIndex = 4
+rainbowStatusLabel.Parent = rainbowBox
+
+local rainbowToggleBtn = Instance.new("TextButton")
+rainbowToggleBtn.Size = UDim2.new(0, 70, 0, 30)
+rainbowToggleBtn.Position = UDim2.new(1, -78, 0.5, -15)
+rainbowToggleBtn.BackgroundColor3 = Color3.fromRGB(35,35,35)
+rainbowToggleBtn.Text = "Toggle"
+rainbowToggleBtn.TextColor3 = Color3.fromRGB(255,255,255)
+rainbowToggleBtn.TextSize = 12
+rainbowToggleBtn.Font = Enum.Font.GothamSemibold
+rainbowToggleBtn.BorderSizePixel = 0
+rainbowToggleBtn.ZIndex = 4
+rainbowToggleBtn.Parent = rainbowBox
+Instance.new("UICorner", rainbowToggleBtn).CornerRadius = UDim.new(0,8)
+
+rainbowToggleBtn.MouseButton1Click:Connect(function()
+	settings.rainbowMode = not settings.rainbowMode
+	if not settings.rainbowMode then
+		rainbowOverlay.BackgroundTransparency = 1
+		frame.BackgroundColor3 = settings.guiColor
+	end
+	rainbowStatusLabel.Text = settings.rainbowMode and "Rainbow: ON" or "Rainbow: OFF"
+	rainbowStatusLabel.TextColor3 = settings.rainbowMode and Color3.fromRGB(255,150,255) or Color3.fromRGB(240,240,240)
+end)
+
+-- Made by Mizzy
+local madeByLabel = Instance.new("TextLabel")
+madeByLabel.Size = UDim2.new(1, 0, 0, 24)
+madeByLabel.BackgroundTransparency = 1
+madeByLabel.Text = "made by mizzy"
+madeByLabel.TextColor3 = Color3.fromRGB(80, 80, 80)
+madeByLabel.TextSize = 12
+madeByLabel.Font = Enum.Font.GothamSemibold
+madeByLabel.TextXAlignment = Enum.TextXAlignment.Center
+madeByLabel.LayoutOrder = 9
+madeByLabel.ZIndex = 3
+madeByLabel.Parent = settingsPage
+
+-- === LOOPS ===
+local hue = 0
+RunService.Heartbeat:Connect(function(dt)
+	-- Rainbow
+	if settings.rainbowMode then
+		hue = (hue + dt * 0.15) % 1
+		local rainbowColor = Color3.fromHSV(hue, 1, 1)
+		rainbowOverlay.BackgroundColor3 = rainbowColor
+		rainbowOverlay.BackgroundTransparency = 0.4
+		frameStroke.Color = rainbowColor
+	else
+		frameStroke.Color = Color3.fromRGB(255,255,255)
+		rainbowOverlay.BackgroundTransparency = 1
+	end
+
+	-- Nearest status
+	if autoNearestActive then
+		local nearest = getNearestPlayer()
+		if nearest then
+			local char = player.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				local dist = math.floor((nearest.Position - hrp.Position).Magnitude)
+				local ownerName = nearest.Parent and nearest.Parent.Name or "?"
+				statusLbl.Text = "Nearest: "..ownerName.." ("..dist.." studs)"
+			end
+		else
+			statusLbl.Text = "Nearest: No players"
+		end
+	else
+		statusLbl.Text = "Nearest: --"
+	end
+end)
+
+-- Scan for Divine/Classified every 2 seconds
+task.spawn(function()
+	while true do
+		scanForRareBrainrots()
+		task.wait(2)
+	end
+end)
+
+-- === TOGGLE BUTTON ===
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0, 44, 0, 44)
+toggleBtn.Position = UDim2.new(0, 20, 0.5, -22)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(15,15,15)
+toggleBtn.Text = "Z"
+toggleBtn.TextSize = 18
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextColor3 = Color3.fromRGB(255,255,255)
+toggleBtn.BorderSizePixel = 0
+toggleBtn.Visible = false
+toggleBtn.Parent = screenGui
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1,0)
+
+local ts = Instance.new("UIStroke")
+ts.Color = Color3.fromRGB(255,255,255)
+ts.Thickness = 1.5
+ts.Parent = toggleBtn
+
+closeBtn.MouseButton1Click:Connect(function()
+	frame.Visible = false
+	toggleBtn.Visible = true
+end)
+toggleBtn.MouseButton1Click:Connect(function()
+	frame.Visible = true
+	toggleBtn.Visible = false
+end)
